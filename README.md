@@ -14,7 +14,27 @@ python app.py
 
 ## Deploy
 
-Deployed on Render with `gunicorn app:app` (see `Procfile`). No environment variables are needed.
+Deployed on Render with `gunicorn app:app` (see `Procfile`). The website itself needs no
+environment variables; the training connector below needs two.
+
+## Training connector for Claude
+
+`training_connector.py` serves a read-only MCP endpoint at `/mcp`, so Claude can read
+workouts, wellness data and planned sessions from intervals.icu.
+
+Set these in Render under Environment (never commit them, this repo is public):
+
+| Variable | Value |
+| --- | --- |
+| `INTERVALS_API_KEY` | API key from the intervals.icu settings page |
+| `CONNECTOR_KEY` | Random secret of at least 32 characters |
+
+In Claude, add a custom connector with URL `https://<your domain>/mcp`, sign-in method
+"API key", sent as "Authorization: Bearer", and paste `CONNECTOR_KEY`.
+
+Without a valid `CONNECTOR_KEY` the endpoint refuses every request.
+
+Tests: `pip install pytest && pytest`
 
 ## Archive
 
