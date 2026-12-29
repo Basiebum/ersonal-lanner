@@ -1,26 +1,24 @@
 """Read-only MCP server that lets Claude read training data from intervals.icu.
 
 One endpoint, POST /mcp (MCP Streamable HTTP, stateless, plain JSON replies).
-Only GET requests are ever sent to intervals.icu, so nothing there can change.
+These tools only read from intervals.icu, so Claude can't change anything there.
 
 Environment variables:
     INTERVALS_API_KEY   from intervals.icu -> Settings -> Developer settings
     CONNECTOR_KEY       long random secret, used to log in (see oauth_login.py)
 """
 import json
-import os
 import re
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-import requests
 from flask import Blueprint, jsonify, request
 
+from intervals_api import IntervalsError, call
 from oauth_login import authorized, unauthorized
 
 bp = Blueprint("training_connector", __name__)
 
-API = "https://intervals.icu/api/v1"
 TZ = ZoneInfo("Europe/Amsterdam")
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
 MAX_DAYS = 366
@@ -31,6 +29,7 @@ SUMMARY_FIELDS = (
     "average_speed", "average_heartrate", "max_heartrate",
     "icu_average_watts", "icu_weighted_avg_watts", "average_cadence",
     "icu_training_load", "icu_intensity", "icu_rpe", "feel", "trainer",
+    "kg_lifted",
 )
 DETAIL_FIELDS = SUMMARY_FIELDS + (
     "description", "calories", "max_speed", "icu_ftp", "icu_joules",
@@ -64,25 +63,7 @@ def pick(row, fields):
 
 
 def intervals_get(path, **params):
-    key = os.environ.get("INTERVALS_API_KEY", "").strip()
-    if not key:
-        raise ToolError("INTERVALS_API_KEY is not set on the server.")
-    try:
-        r = requests.get(API + path, params=params, auth=("API_KEY", key), timeout=20)
-    except requests.RequestException:
-        raise ToolError("Could not reach intervals.icu. Try again in a moment.")
-    if r.status_code in (401, 403):
-        raise ToolError("intervals.icu refused the API key. Check INTERVALS_API_KEY.")
-    if r.status_code == 404:
-        raise ToolError("Not found on intervals.icu.")
-    if r.status_code == 429:
-        raise ToolError("intervals.icu rate limit reached. Wait a bit.")
-    if not r.ok:
-        raise ToolError(f"intervals.icu returned an error ({r.status_code}).")
-    try:
-        return r.json()
-    except ValueError:
-        raise ToolError("intervals.icu sent an unreadable reply.")
+    return call("GET", path, params=params)
 
 
 def date_range(args, back=0, ahead=0):
@@ -140,7 +121,12 @@ def list_activities(args):
     )
     # intervals.icu may not share Strava activities through its API; those
     # arrive as stubs without a sport type.
-    usable = [pick(r, SUMMARY_FIELDS) for r in rows if r.get("type")]
+    # The sets of a gym session are in its description, so include that.
+    gym_fields = SUMMARY_FIELDS + ("description",)
+    usable = [
+        pick(r, gym_fields if r["type"] == "WeightTraining" else SUMMARY_FIELDS)
+        for r in rows if r.get("type")
+    ]
     mark_duplicates(usable)
     result = {"oldest": oldest, "newest": newest, "activities": usable}
     hidden = len(rows) - len(usable)
@@ -186,10 +172,11 @@ NEWEST = {"type": "string", "description": "Last day, YYYY-MM-DD"}
 TOOLS = {
     "list_activities": (
         list_activities,
-        "List completed workouts (Garmin and MyWhoosh). Default: last 14 days. "
+        "List completed workouts (Garmin, MyWhoosh and gym). Default: last 14 days. "
         "Times are in seconds, distances in metres, speeds in m/s. Entries with "
         "possible_duplicate_of are likely the same session recorded twice: "
-        "count them once.",
+        "count them once. Gym sessions list every exercise and set in the "
+        "description, as weight x reps.",
         schema(oldest=OLDEST, newest=NEWEST),
     ),
     "get_activity": (
@@ -226,7 +213,7 @@ def call_tool(params):
         if not isinstance(args, dict):
             raise ToolError("arguments must be an object.")
         text, failed = json.dumps(entry[0](args), ensure_ascii=False), False
-    except ToolError as e:
+    except (ToolError, IntervalsError) as e:
         text, failed = str(e), True
     return {"content": [{"type": "text", "text": text}], "isError": failed}
 

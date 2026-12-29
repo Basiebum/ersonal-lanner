@@ -36,6 +36,13 @@ then paste `CONNECTOR_KEY` on the login page that opens. To sign Claude out, cha
 
 Without a valid `CONNECTOR_KEY` the endpoint refuses every request.
 
+## Gym import from FitHero
+
+`POST /gym/import` takes a FitHero backup and puts the workouts in intervals.icu. Sending
+the same backup twice is safe. An iPhone Shortcut sends it with the header
+`Authorization: Bearer <GYM_KEY>`. Set `GYM_KEY` in Render: a random secret of at least
+32 characters, different from `CONNECTOR_KEY`. Never commit a real backup, this repo is public.
+
 Tests: `pip install pytest && pytest`
 
 ## Archive
