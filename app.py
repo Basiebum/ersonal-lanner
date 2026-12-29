@@ -1,6 +1,9 @@
 from flask import Flask, render_template
 
+from training_connector import bp as training_connector
+
 app = Flask(__name__, template_folder="templates")
+app.register_blueprint(training_connector)
 
 
 @app.route("/")
