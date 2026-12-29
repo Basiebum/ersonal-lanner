@@ -29,8 +29,10 @@ Set these in Render under Environment (never commit them, this repo is public):
 | `INTERVALS_API_KEY` | API key from the intervals.icu settings page |
 | `CONNECTOR_KEY` | Random secret of at least 32 characters |
 
-In Claude, add a custom connector with URL `https://<your domain>/mcp`, sign-in method
-"API key", sent as "Authorization: Bearer", and paste `CONNECTOR_KEY`.
+In Claude, add a custom connector with URL `https://www.wigbo.nl/mcp`. Include `www`:
+the bare domain redirects, which breaks the connection. Leave the sign-in method on OAuth,
+then paste `CONNECTOR_KEY` on the login page that opens. To sign Claude out, change
+`CONNECTOR_KEY`.
 
 Without a valid `CONNECTOR_KEY` the endpoint refuses every request.
 

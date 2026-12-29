@@ -5,9 +5,8 @@ Only GET requests are ever sent to intervals.icu, so nothing there can change.
 
 Environment variables:
     INTERVALS_API_KEY   from intervals.icu -> Settings -> Developer settings
-    CONNECTOR_KEY       long random secret that Claude sends as a Bearer token
+    CONNECTOR_KEY       long random secret, used to log in (see oauth_login.py)
 """
-import hmac
 import json
 import os
 import re
@@ -17,12 +16,13 @@ from zoneinfo import ZoneInfo
 import requests
 from flask import Blueprint, jsonify, request
 
+from oauth_login import authorized, unauthorized
+
 bp = Blueprint("training_connector", __name__)
 
 API = "https://intervals.icu/api/v1"
 TZ = ZoneInfo("Europe/Amsterdam")
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26")
-MIN_KEY_LENGTH = 32
 MAX_DAYS = 366
 
 SUMMARY_FIELDS = (
@@ -64,7 +64,7 @@ def pick(row, fields):
 
 
 def intervals_get(path, **params):
-    key = os.environ.get("INTERVALS_API_KEY", "")
+    key = os.environ.get("INTERVALS_API_KEY", "").strip()
     if not key:
         raise ToolError("INTERVALS_API_KEY is not set on the server.")
     try:
@@ -212,16 +212,6 @@ TOOLS = {
 }
 
 
-def authorized():
-    expected = os.environ.get("CONNECTOR_KEY", "")
-    if len(expected) < MIN_KEY_LENGTH:
-        return False  # unset or weak key: stay closed
-    scheme, _, token = request.headers.get("Authorization", "").partition(" ")
-    return scheme.lower() == "bearer" and hmac.compare_digest(
-        token.strip().encode(), expected.encode()
-    )
-
-
 def rpc_error(msg_id, code, message, status=200):
     body = {"jsonrpc": "2.0", "id": msg_id, "error": {"code": code, "message": message}}
     return jsonify(body), status
@@ -244,7 +234,7 @@ def call_tool(params):
 @bp.post("/mcp")
 def mcp():
     if not authorized():
-        return jsonify(error="unauthorized"), 401, {"WWW-Authenticate": "Bearer"}
+        return unauthorized()
 
     msg = request.get_json(silent=True)
     if not isinstance(msg, dict) or not isinstance(msg.get("method"), str):
